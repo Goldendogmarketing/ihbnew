@@ -1,13 +1,16 @@
 // Headless test driver: loads the gallery, exercises drag / hover / click /
 // back / mobile tap, and saves screenshots to shots/.
 import { chromium } from 'playwright-core'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 
 mkdirSync('shots', { recursive: true })
 const URL = 'http://localhost:5181'
 
+// Cloud sessions ship Chromium here; on the desktop use the installed Chrome.
+const CLOUD_CHROMIUM = '/opt/pw-browsers/chromium'
+
 const browser = await chromium.launch({
-  channel: 'chrome',
+  ...(existsSync(CLOUD_CHROMIUM) ? { executablePath: CLOUD_CHROMIUM } : { channel: 'chrome' }),
   headless: true,
   args: ['--autoplay-policy=no-user-gesture-required'],
 })
@@ -53,14 +56,17 @@ async function desktopFlow() {
   await page.waitForTimeout(700)
   await page.screenshot({ path: 'shots/05-hover.png' })
 
-  // click to open detail
-  await page.mouse.click(720, 380)
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: 'shots/06-detail-mid.png' })
-  await page.waitForTimeout(1300)
+  // click to open detail (try a few spots — a point can land in a gap)
+  let detailVisible = false
+  for (const [x, y] of [[720, 380], [720, 480], [1050, 480], [670, 260]]) {
+    await page.mouse.click(x, y)
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: 'shots/06-detail-mid.png' })
+    await page.waitForTimeout(1300)
+    detailVisible = await page.evaluate(() => !document.getElementById('detail').hidden)
+    if (detailVisible) break
+  }
   await page.screenshot({ path: 'shots/07-detail.png' })
-
-  const detailVisible = await page.evaluate(() => !document.getElementById('detail').hidden)
   console.log('detail open:', detailVisible)
 
   // back
@@ -137,8 +143,7 @@ async function mobileFlow() {
 }
 
 try {
-  await desktopFlow()
-  await mobileFlow()
+  await Promise.all([desktopFlow(), mobileFlow()])
 } finally {
   await browser.close()
 }
